@@ -1,0 +1,47 @@
+name: SP Horizons stats
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '2-59/5 * * * *'
+  push:
+    branches: [main]
+    paths: ['sync.mjs', '.github/workflows/exaroton.yml']
+permissions:
+  contents: write
+concurrency: sp-horizons-stats
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Load previous statistics
+        run: |
+          if git ls-remote --exit-code origin refs/heads/stats; then
+            git fetch --depth=1 origin refs/heads/stats:refs/remotes/origin/stats
+            git show origin/stats:live.json > previous.json
+          fi
+      - name: Query exaroton
+        env:
+          EXAROTON_TOKEN: ${{ secrets.EXAROTON_TOKEN }}
+        run: |
+          if [ -z "$EXAROTON_TOKEN" ]; then
+            echo '::warning::Set EXAROTON_TOKEN in repository secrets'
+            exit 0
+          fi
+          node sync.mjs
+      - name: Publish public statistics
+        run: |
+          if [ ! -f live.json ]; then exit 0; fi
+          mv live.json "$RUNNER_TEMP/live.json"
+          if git show-ref --verify --quiet refs/remotes/origin/stats; then
+            git switch -c stats --no-track origin/stats
+          else
+            git switch --orphan stats
+          fi
+          cp "$RUNNER_TEMP/live.json" live.json
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- live.json
+          git commit -m 'Refresh Minecraft statistics'
+          git push origin HEAD:refs/heads/stats
