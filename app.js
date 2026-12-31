@@ -70,9 +70,9 @@ function render(){
  $('#count').textContent=s.count??'—'
  $('#max').textContent=s.max?'/ '+s.max:''
  $('#peak').textContent=s.peak??'—'
- $('#refresh span').textContent=s.time?'Проверено в '+new Date(s.time).toLocaleTimeString('ru-RU'):'Повторить проверку'
- $('#source').textContent=s.source==='exaroton'?'exaroton':'Minecraft'
- $('#method').textContent=(s.source==='exaroton'?'Источник — exaroton. ':'Публичный статус Minecraft может запаздывать до 5 минут. Сервер может скрывать ники. ')+(local?'Онлайн обновляется в браузере. Статистика мира взята из последней выгрузки. ':'История обновляется, пока работает сайт на Node.js. ')+'Пик и последний визит считаются с начала наблюдений. Знак ≈ означает оценку времени по видимым никам. Игровое время, добытые блоки, убийства мобов и смерти загружаются из файлов мира при наличии доступа. Прочерк означает отсутствие данных.'
+ $('#refresh span').textContent=s.time?'Данные на '+new Date(s.time).toLocaleTimeString('ru-RU'):'Повторить проверку'
+ $('#source').textContent=s.source||'Нет связи'
+ $('#method').textContent=(s.source==='exaroton'?'Источник — exaroton. ':'Публичный статус Minecraft может запаздывать до 5 минут. Сервер может скрывать ники. ')+(local?'Сайт сверяет данные GitHub Actions с публичными ответами Minecraft. При задержке источников онлайн может отставать на несколько минут. ':'История обновляется, пока работает сайт на Node.js. ')+'Пик и последний визит считаются с начала наблюдений. Знак ≈ означает оценку времени по видимым никам. Игровое время, добытые блоки, убийства мобов и смерти загружаются из файлов мира при наличии доступа. Прочерк означает отсутствие данных.'
  const list=$('#players')
  list.replaceChildren()
  const rows=s.rows.filter(p=>!onlineOnly||s.names.includes(p.name))
@@ -89,7 +89,7 @@ function render(){
     face.alt=''
     face.referrerPolicy='no-referrer'
     face.onerror=()=>{face.onerror=null;face.src=$('.steve').src}
-    face.src=world?.rows.some(p=>p.name===v)?'skin-'+v+'.png':'https://mc-heads.net/avatar/'+encodeURIComponent(v)+'/64'
+    face.src=['Quhix','qweezzkXD'].includes(v)?'skin-'+v+'.png':'https://mc-heads.net/avatar/'+encodeURIComponent(v)+'/64'
     cell.prepend(face)
    }
    line.append(cell)
@@ -101,8 +101,8 @@ function render(){
   list.classList.toggle('full',full)
   row(['Игрок','В игре',...(full?['Блоки','Мобы','Смерти']:[]),'Был в сети'])
   for(const p of rows){
-   const min=Math.floor((p.gameMs??p.ms)/60000)
-   row([p.name,(p.gameMs==null?'≈ ':'')+(min?Math.floor(min/60)+' ч '+min%60+' мин':'< 1 мин'),...(full?[p.blocks?.toLocaleString('ru-RU')??'—',p.mobs??'—',p.deaths??'—']:[]),s.names.includes(p.name)?'Онлайн':!p.last?'—':new Date(p.last).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})],true)
+   const min=Math.floor((p.gameMs??p.ms??0)/60000)
+   row([p.name,p.gameMs==null&&p.ms==null?'—':(p.gameMs==null?'≈ ':'')+(min?Math.floor(min/60)+' ч '+min%60+' мин':'< 1 мин'),...(full?[p.blocks?.toLocaleString('ru-RU')??'—',p.mobs??'—',p.deaths??'—']:[]),s.names.includes(p.name)?'Онлайн':!p.last?'—':new Date(p.last).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})],true)
   }
  }
  if(s.count>s.names.length)list.append('Сервер показывает не все ники.')
@@ -114,37 +114,70 @@ all('.filters button').forEach((b,i)=>b.onclick=()=>{
  if(data)render()
 })
 async function json(url){
- const r=await fetch(url,{signal:AbortSignal.timeout(16000),cache:'no-store'})
+ const r=await fetch(url,{signal:AbortSignal.timeout(5500),cache:'no-store'})
  if(!r.ok)throw Error()
  return r.json()
 }
-let world
+let world,polledAt=0,publicSamples=[]
+const raw='https://raw.githubusercontent.com/ponya42/sp-horizons/stats/live.json'
+async function loadStats(){
+ try{
+  const fresh=await json(raw+'?t='+Math.floor(Date.now()/30000))
+  if(Array.isArray(fresh.rows)&&fresh.live?.time>=(world?.live?.time||0))world=fresh
+ }catch{}
+}
+async function publicStatus(){
+ if(Date.now()-polledAt<60000)return
+ polledAt=Date.now()
+ const results=await Promise.allSettled([
+  json('https://mcapi.us/server/status?ip='+monitor.host).then(j=>{
+   if(j.status!=='success'||j.error||typeof j.online!=='boolean')throw Error()
+   return {...monitor.sample({online:j.online,version:j.server?.name,players:{online:j.players?.now,max:j.players?.max,list:j.players?.sample}}),time:1000*Number(j.last_updated)}
+  }),
+  json(monitor.url).then(j=>{
+   if(!j.online&&j.debug?.errors?.length)throw Error()
+   return {...monitor.sample(j),time:1000*Number(j.debug?.cachetime)}
+  })
+ ])
+ results.forEach((v,i)=>{if(v.status==='fulfilled')publicSamples[i]=v.value})
+}
+function choose(samples,now){
+ const fresh=samples.filter(s=>s&&s.time<=now+60000&&now-s.time<360000&&Number.isInteger(s.state==='sleep'?0:s.state))
+ const newest=arr=>arr.sort((a,b)=>b.time-a.time)[0]
+ const direct=newest(fresh.filter(s=>s.source==='exaroton'))
+ const recent=fresh.filter(s=>!direct||s.time>=direct.time)
+ const alive=newest(recent.filter(s=>s.state===1||s.state==='sleep'))
+ if(alive)return alive
+ if(direct)return direct
+ return recent.filter(s=>s.state===0).length>=2?newest(recent):null
+}
 async function refresh(){
  const button=$('#refresh')
  if(button.disabled)return
  button.disabled=true
  try{
   local=true
-  if(!world){
-   try{world=await json('players.json')}catch{}
-  }
-  try{
-   data=monitor.record(db,monitor.sample(await json(monitor.url)))
+  await Promise.all([loadStats(),publicStatus()])
+  const live=choose([world?.live,...publicSamples],Date.now())
+  if(live){
+   data=monitor.record(db,live)
    try{localStorage.spHistory=JSON.stringify(db)}catch{}
-  }catch{data={state:-1,names:[],rows:Object.values(db.players||{}),peak:db.peak}}
+  }else data={state:-1,count:null,names:[],rows:Object.values(db.players||{}),peak:db.peak}
   if(world){
    const allRows=new Map(data.rows.map(p=>[p.name.toLowerCase(),p]))
    for(const p of world.rows){
-    const id=p.name.toLowerCase()
-    allRows.set(id,{...allRows.get(id),...p})
+    const id=p.name.toLowerCase(), seen=allRows.get(id)
+    allRows.set(id,{...seen,...p,last:Math.max(p.last||0,seen?.last||0)})
    }
-   data.rows=[...allRows.values()].sort((a,b)=>(b.gameMs??b.ms)-(a.gameMs??a.ms))
+   data.names=data.names.map(n=>allRows.get(n.toLowerCase())?.name||n)
+   data.rows=[...allRows.values()].sort((a,b)=>(b.gameMs??b.ms??0)-(a.gameMs??a.ms??0))
    data.peak=Math.max(data.peak||0,world.peak||0)
   }
+  render()
  }finally{button.disabled=false}
- render()
 }
 $('#refresh').onclick=refresh
+json('players.json').then(snapshot=>{if(!world){world=snapshot;if(data)refresh()}}).catch(()=>{})
 refresh()
 setInterval(()=>{if(!document.hidden)refresh()},30000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
