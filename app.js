@@ -43,13 +43,87 @@ document.addEventListener('visibilitychange',schedule)
 motion.addEventListener('change',()=>{stopped=motion.matches;schedule()})
 schedule()
 
-const music=$('audio')
-music.volume=.25
-$('#music').onclick=async()=>{
- if(music.paused)try{await music.play()}catch{notify('Музыка недоступна')}
- else music.pause()
- $('#music').setAttribute('aria-pressed',String(!music.paused))
+const music=$('audio'), panel=$('#soundPanel'), opener=$('#music')
+const level=$('#volume'), playTrack=$('#playTrack'), muteTrack=$('#muteTrack')
+let waiting=true,failed=false
+try{
+ const saved=localStorage.getItem('sp.volume')
+ if(saved!==null&&Number.isFinite(+saved))level.value=saved
+ music.muted=localStorage.getItem('sp.muted')==='true'
+}catch{}
+music.volume=Number(level.value)/100
+function soundUI(){
+ const silent=music.muted||level.value==='0'
+ const playing=!music.paused&&!failed
+ opener.classList.toggle('audible',playing&&!silent)
+ opener.title=playing&&!silent?'Микшер · '+level.value+'%':'Микшер музыки'
+ $('#audioState').textContent=failed?'Трек недоступен':playing?(silent?'Без звука':music.readyState<3?'Загрузка…':'Играет'):waiting?'Нажми для запуска':'На паузе'
+ playTrack.setAttribute('aria-label',playing?'Пауза':'Воспроизвести')
+ $('#playTrack path').setAttribute('d',playing?'M6 4h4v16H6zM14 4h4v16h-4z':'M7 4L20 12 7 20Z')
+ muteTrack.setAttribute('aria-label',silent?'Включить звук':'Выключить звук')
+ $('#waves').setAttribute('d',silent?'M16 9l6 6m0-6-6 6':'M16 9q3 3 0 6M19 5q6 7 0 14')
+ $('#percent').textContent=(silent?0:level.value)+'%'
+ level.setAttribute('aria-valuetext',level.value+'%'+(music.muted?', звук выключен':''))
+ level.style.opacity=music.muted?'.5':'1'
 }
+function saveAudio(){
+ try{
+  localStorage.setItem('sp.volume',level.value)
+  localStorage.setItem('sp.muted',String(music.muted))
+ }catch{}
+ soundUI()
+}
+async function startMusic(){
+ waiting=false
+ failed=false
+ try{await music.play()}
+ catch(error){
+  if(error.name==='NotAllowedError')waiting=true
+  else if(error.name!=='AbortError')failed=true
+ }
+ soundUI()
+}
+function togglePanel(open){
+ panel.hidden=!open
+ opener.setAttribute('aria-expanded',String(open))
+}
+opener.onclick=()=>togglePanel(panel.hidden)
+playTrack.onclick=()=>{
+ waiting=false
+ if(music.paused)startMusic()
+ else music.pause()
+ soundUI()
+}
+muteTrack.onclick=()=>{
+ if(level.value==='0'){
+  level.value='25'
+  music.volume=.25
+  music.muted=false
+ }else music.muted=!music.muted
+ saveAudio()
+ if(waiting&&!music.muted)startMusic()
+}
+level.oninput=()=>{
+ music.muted=false
+ music.volume=Number(level.value)/100
+ saveAudio()
+ if(waiting&&music.volume>0)startMusic()
+}
+document.addEventListener('click',e=>{
+ if(!e.target.closest('.mixer'))togglePanel(false)
+ if(waiting&&!panel.contains(e.target))startMusic()
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!panel.hidden){togglePanel(false);opener.focus();return}
+ if(waiting&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.target.closest('button,a,input')&&e.key.length===1)startMusic()
+})
+$('.mixer').addEventListener('focusout',e=>{
+ if(e.relatedTarget&&!$('.mixer').contains(e.relatedTarget))togglePanel(false)
+})
+for(const event of ['playing','pause','waiting','volumechange'])music.addEventListener(event,soundUI)
+music.addEventListener('error',()=>{failed=true;soundUI()})
+soundUI()
+startMusic()
 function nav(){
  const section=scrollY+innerHeight>=document.documentElement.scrollHeight-4?2:$('#stats').getBoundingClientRect().top<innerHeight*.35?1:0
  all('nav a').forEach((a,i)=>a.classList.toggle('active',section===i))

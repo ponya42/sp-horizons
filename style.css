@@ -137,3 +137,19 @@ h2{font-size:21px}.cards{margin-top:14px}article,.panel{padding:15px}article{fon
 .row{align-items:center}.avatar{width:34px;height:34px;border-radius:6px;box-shadow:0 2px 6px #0005}
 #exportDate{display:block;color:#a6bcb2;margin-top:12px;font-size:13px}
 @media(max-width:740px){.row b{gap:7px}.avatar{width:28px;height:28px}.steve{height:auto}}
+
+/* Music controls */
+.social{position:relative}
+#music{position:relative}
+#music.audible,#music[aria-expanded=true]{color:var(--accent);border-color:#65a25b}
+#music.audible i{position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+#soundPanel{position:absolute;right:0;top:calc(100% + 12px);z-index:10;width:min(295px,92vw);padding:18px;border:1px solid #395c43;border-radius:17px;background:#10231a;box-shadow:0 12px 42px #0009}
+#soundPanel h3{font-size:18px}
+#audioState{color:var(--muted);font-size:13px}
+#soundPanel button{display:grid;place-items:center;width:44px;height:44px;border-radius:12px}
+#playTrack{background:var(--accent);color:#0a2114}
+#playTrack svg{fill:currentColor;stroke:none}
+#playTrack:hover{background:#d6ffb8}
+.level{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;margin:14px 0 -7px -9px;border-top:1px solid var(--border);padding-top:7px;gap:6px}
+#volume{width:100%;margin:0;min-width:0;height:40px;cursor:pointer;accent-color:var(--accent)}
+#percent{font-size:14px;text-align:right;font-variant-numeric:tabular-nums;color:var(--accent)}
