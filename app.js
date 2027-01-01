@@ -136,7 +136,7 @@ function render(){
  if(world){
   let stamp=$('#exportDate')
   if(!stamp){stamp=document.createElement('span');stamp.id='exportDate';$('#players').after(stamp)}
-  stamp.textContent='Статистика мира из exaroton на '+new Date(world.date).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})
+  stamp.textContent=(Date.now()-Date.parse(world.date)>7200000?'Обновление задерживается. Последние данные на ':'Статистика мира из exaroton на ')+new Date(world.date).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})
  }
  const label=['Выключен','Включён','Запускается','Остановка','Перезапуск','Сохранение','Загрузка','Сбой','Ожидание','Перенос','Подготовка']
  $('#status').textContent=s.state==='sleep'?'Спит':label[s.state]||'Нет данных'
@@ -197,8 +197,9 @@ const raw='https://raw.githubusercontent.com/ponya42/sp-horizons/stats/live.json
 async function loadStats(){
  try{
   const fresh=await json(raw+'?t='+Math.floor(Date.now()/30000))
-  if(Array.isArray(fresh.rows)&&fresh.live?.time>=(world?.live?.time||0))world=fresh
+  if(Array.isArray(fresh.rows)&&fresh.live?.time>=(world?.live?.time||0)){world=fresh;return}
  }catch{}
+ try{const copy=await json('players.json');if(!world||copy.live?.time>world.live?.time)world=copy}catch{}
 }
 async function publicStatus(){
  if(Date.now()-polledAt<60000)return
@@ -251,7 +252,6 @@ async function refresh(){
  }finally{button.disabled=false}
 }
 $('#refresh').onclick=refresh
-json('players.json').then(snapshot=>{if(!world){world=snapshot;if(data)refresh()}}).catch(()=>{})
 refresh()
 setInterval(()=>{if(!document.hidden)refresh()},30000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})

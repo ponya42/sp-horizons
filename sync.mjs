@@ -44,6 +44,7 @@ for(const name of names){
  const id=name.toLowerCase()
  rows.set(id,{...rows.get(id),name,last:time})
 }
+if(!updated)throw Error('World statistics unavailable. Check usercache.json and world access')
 const result={date:updated?new Date().toISOString():previous.date,live,peak:Math.max(previous.peak||0,count),rows:[...rows.values()]}
 writeFileSync('live.json',JSON.stringify(result))
 console.log('Online:',count,'World files updated:',updated)
