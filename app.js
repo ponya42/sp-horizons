@@ -139,13 +139,20 @@ function render(){
   stamp.textContent=(Date.now()-Date.parse(world.date)>7200000?'Обновление задерживается. Последние данные на ':'Статистика мира из exaroton на ')+new Date(world.date).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})
  }
  const label=['Выключен','Включён','Запускается','Остановка','Перезапуск','Сохранение','Загрузка','Сбой','Ожидание','Перенос','Подготовка']
- $('#status').textContent=s.state==='sleep'?'Спит':label[s.state]||'Нет данных'
+ $('#status').textContent=s.state==='sleep'?'Спит':label[s.state]||'Уточняем…'
  $('#status').style.color=s.state===1?'#58eab4':[0,7].includes(s.state)?'#ff9898':''
  $('#count').textContent=s.count??'—'
  $('#max').textContent=s.max?'/ '+s.max:''
  $('#peak').textContent=s.peak??'—'
  $('#refresh span').textContent=s.time?'Данные на '+new Date(s.time).toLocaleTimeString('ru-RU'):'Повторить проверку'
- $('#source').textContent=s.source||'Нет связи'
+ $('#source').textContent=s.source||'Повторная проверка'
+ let note=$('#statusNote')
+ if(!note){note=document.createElement('p');note.id='statusNote';$('#stats .cards').after(note)}
+ note.hidden=!s.previous
+ if(s.previous){
+  const prev=s.previous
+  note.textContent='Свежего ответа пока нет. Последняя проверка '+new Date(prev.time).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'})+' · '+(prev.state==='sleep'?'Сервер спал':label[prev.state]||'Состояние неизвестно')+' · Онлайн '+(prev.count??'—')+(prev.max?' из '+prev.max:'')+'.'
+ }
  $('#method').textContent=(s.source==='exaroton'?'Источник — exaroton. ':'Публичный статус Minecraft может запаздывать до 5 минут. Сервер может скрывать ники. ')+(local?'Сайт сверяет данные GitHub Actions с публичными ответами Minecraft. При задержке источников онлайн может отставать на несколько минут. ':'История обновляется, пока работает сайт на Node.js. ')+'Пик и последний визит считаются с начала наблюдений. Знак ≈ означает оценку времени по видимым никам. Игровое время, добытые блоки, убийства мобов и смерти загружаются из файлов мира при наличии доступа. Прочерк означает отсутствие данных.'
  const list=$('#players')
  list.replaceChildren()
@@ -192,7 +199,8 @@ async function json(url){
  if(!r.ok)throw Error()
  return r.json()
 }
-let world,polledAt=0,publicSamples=[]
+let world,polledAt=0,publicSamples=[],lastGood
+try{lastGood=JSON.parse(localStorage.spLastGood||'null')}catch{}
 const raw='https://raw.githubusercontent.com/ponya42/sp-horizons/stats/live.json'
 async function loadStats(){
  try{
@@ -205,6 +213,17 @@ async function publicStatus(){
  if(Date.now()-polledAt<60000)return
  polledAt=Date.now()
  const results=await Promise.allSettled([
+  (async()=>{
+   for(const address of [monitor.host,monitor.host+':21175']){
+    try{
+     const j=await json('https://api.mcstatus.io/v2/status/java/'+address+'?query=false')
+     if(!j.online||!Number.isInteger(j.players?.online))continue
+     const list=(j.players.list||[]).map(x=>x.name_clean)
+     return {...monitor.sample({online:true,version:j.version?.name_clean,players:{...j.players,list}}),source:'MCStatus',time:Number(j.retrieved_at)}
+    }catch{}
+   }
+   throw Error('No response from server')
+  })(),
   json('https://mcapi.us/server/status?ip='+monitor.host).then(j=>{
    if(j.status!=='success'||j.error||typeof j.online!=='boolean')throw Error()
    return {...monitor.sample({online:j.online,version:j.server?.name,players:{online:j.players?.now,max:j.players?.max,list:j.players?.sample}}),time:1000*Number(j.last_updated)}
@@ -221,6 +240,7 @@ function choose(samples,now){
  const newest=arr=>arr.sort((a,b)=>b.time-a.time)[0]
  const direct=newest(fresh.filter(s=>s.source==='exaroton'))
  const recent=fresh.filter(s=>!direct||s.time>=direct.time)
+ if(direct&&now-direct.time<90000&&direct.state===1&&!recent.some(s=>s.time>direct.time&&s.state===1))return direct
  const alive=newest(recent.filter(s=>s.state===1||s.state==='sleep'))
  if(alive)return alive
  if(direct)return direct
@@ -235,9 +255,14 @@ async function refresh(){
   await Promise.all([loadStats(),publicStatus()])
   const live=choose([world?.live,...publicSamples],Date.now())
   if(live){
+   lastGood=live
+   try{localStorage.spLastGood=JSON.stringify(live)}catch{}
    data=monitor.record(db,live)
    try{localStorage.spHistory=JSON.stringify(db)}catch{}
-  }else data={state:-1,count:null,names:[],rows:Object.values(db.players||{}),peak:db.peak}
+  }else{
+   const prev=[lastGood,world?.live].filter(x=>x?.time&&Date.now()>=x.time).sort((a,b)=>b.time-a.time)[0]
+   data={state:-1,count:null,max:prev?.max,names:[],rows:Object.values(db.players||{}),peak:db.peak,previous:prev}
+  }
   if(world){
    const allRows=new Map(data.rows.map(p=>[p.name.toLowerCase(),p]))
    for(const p of world.rows){
@@ -253,5 +278,5 @@ async function refresh(){
 }
 $('#refresh').onclick=refresh
 refresh()
-setInterval(()=>{if(!document.hidden)refresh()},30000)
+setInterval(()=>{if(!document.hidden)refresh()},20000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
