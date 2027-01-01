@@ -24,15 +24,10 @@ jobs:
       - name: Query exaroton
         env:
           EXAROTON_TOKEN: ${{ secrets.EXAROTON_TOKEN }}
-        run: |
-          if [ -z "$EXAROTON_TOKEN" ]; then
-            echo '::warning::Set EXAROTON_TOKEN in repository secrets'
-            exit 0
-          fi
-          node sync.mjs
+        run: node sync.mjs
       - name: Publish public statistics
         run: |
-          if [ ! -f live.json ]; then exit 0; fi
+          test -s live.json
           mv live.json "$RUNNER_TEMP/live.json"
           if git show-ref --verify --quiet refs/remotes/origin/stats; then
             git switch -c stats --no-track origin/stats
